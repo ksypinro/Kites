@@ -1,0 +1,537 @@
+package com.example.camerappg.ui
+
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.camerappg.camera.CameraPpgController
+import com.example.camerappg.model.PpgResult
+
+@Composable
+fun PermissionScreen(
+    permissionState: PermissionState,
+    message: String?,
+    onRequestPermission: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(24.dp),
+        verticalArrangement = Arrangement.Center
+    ) {
+        Text(
+            text = "Camera PPG Recorder",
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(
+            text = "Camera access is needed to show the rear preview and prepare the phone-camera PPG recording flow.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (permissionState == PermissionState.Denied && message != null) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+        Spacer(modifier = Modifier.height(20.dp))
+        Button(onClick = onRequestPermission) {
+            Text(text = "Grant Camera Permission")
+        }
+    }
+}
+
+@Composable
+fun PpgRecorderScreen(
+    uiState: PpgRecorderUiState,
+    onStartRecording: () -> Unit,
+    onStopRecording: () -> Unit,
+    onCameraStarting: () -> Unit,
+    onCameraReady: (hasFlashUnit: Boolean) -> Unit,
+    onCameraError: (String) -> Unit,
+    onAppPaused: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                onAppPaused()
+            }
+        }
+
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp)
+    ) {
+        Header()
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        CameraPreviewPanel(
+            isRecording = uiState.isRecording,
+            onCameraStarting = onCameraStarting,
+            onCameraReady = onCameraReady,
+            onCameraError = onCameraError
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        InstructionPanel()
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        StatusPanel(uiState = uiState)
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        WaveformPanel(uiState = uiState)
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        RecordingControls(
+            uiState = uiState,
+            onStart = onStartRecording,
+            onStop = onStopRecording
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        ResultPanel(uiState = uiState)
+    }
+}
+
+@Composable
+private fun Header() {
+    Text(
+        text = "Camera PPG Recorder",
+        style = MaterialTheme.typography.headlineMedium,
+        fontWeight = FontWeight.SemiBold
+    )
+    Spacer(modifier = Modifier.height(4.dp))
+    Text(
+        text = "Research prototype only. Not for medical use.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+@Composable
+private fun CameraPreviewPanel(
+    isRecording: Boolean,
+    onCameraStarting: () -> Unit,
+    onCameraReady: (hasFlashUnit: Boolean) -> Unit,
+    onCameraError: (String) -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+        color = Color.Black
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(320.dp)
+                .clip(RoundedCornerShape(8.dp))
+        ) {
+            CameraPreview(
+                isRecording = isRecording,
+                onCameraStarting = onCameraStarting,
+                onCameraReady = onCameraReady,
+                onCameraError = onCameraError,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+}
+
+@Composable
+private fun CameraPreview(
+    isRecording: Boolean,
+    onCameraStarting: () -> Unit,
+    onCameraReady: (hasFlashUnit: Boolean) -> Unit,
+    onCameraError: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val previewView = remember {
+        PreviewView(context).apply {
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+        }
+    }
+    val cameraController = remember {
+        CameraPpgController(context)
+    }
+
+    DisposableEffect(lifecycleOwner, previewView) {
+        onCameraStarting()
+        cameraController.startCamera(
+            lifecycleOwner = lifecycleOwner,
+            previewView = previewView,
+            onReady = onCameraReady,
+            onError = { throwable ->
+                onCameraError(throwable.message ?: "Unable to start camera.")
+            }
+        )
+
+        onDispose {
+            cameraController.shutdown()
+        }
+    }
+
+    LaunchedEffect(isRecording) {
+        cameraController.enableTorch(isRecording)
+    }
+
+    AndroidView(
+        factory = { previewView },
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun InstructionPanel() {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(8.dp),
+        color = Color.White,
+        border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text(
+                text = "Recording setup",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Cover the rear camera and flash with your fingertip. Hold still with light-to-medium pressure. Stop if the phone becomes hot.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatusPanel(uiState: PpgRecorderUiState) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(8.dp),
+        color = Color.White,
+        border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            StatusRow(
+                label = "Permission",
+                value = when (uiState.permissionState) {
+                    PermissionState.Unknown -> "Checking"
+                    PermissionState.Required -> "Required"
+                    PermissionState.Granted -> "Granted"
+                    PermissionState.Denied -> "Denied"
+                },
+                indicatorColor = when (uiState.permissionState) {
+                    PermissionState.Unknown -> Color(0xFFCA8A04)
+                    PermissionState.Required -> Color(0xFFCA8A04)
+                    PermissionState.Granted -> MaterialTheme.colorScheme.primary
+                    PermissionState.Denied -> MaterialTheme.colorScheme.error
+                }
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            StatusRow(
+                label = "Camera",
+                value = when (uiState.cameraState) {
+                    CameraState.Idle -> "Idle"
+                    CameraState.Starting -> "Starting"
+                    CameraState.Ready -> "Ready"
+                    CameraState.Error -> "Error"
+                },
+                indicatorColor = when (uiState.cameraState) {
+                    CameraState.Idle -> Color(0xFF64748B)
+                    CameraState.Starting -> Color(0xFFCA8A04)
+                    CameraState.Ready -> MaterialTheme.colorScheme.primary
+                    CameraState.Error -> MaterialTheme.colorScheme.error
+                }
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            StatusRow(
+                label = "Recording",
+                value = if (uiState.isRecording) "Active" else "Stopped",
+                indicatorColor = if (uiState.isRecording) MaterialTheme.colorScheme.primary else Color(0xFF64748B)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            StatusRow(
+                label = "Flash",
+                value = when (uiState.hasFlashUnit) {
+                    true -> if (uiState.isRecording) "Torch on" else "Available"
+                    false -> "Not available"
+                    null -> "Checking"
+                },
+                indicatorColor = when (uiState.hasFlashUnit) {
+                    true -> if (uiState.isRecording) Color(0xFFF97316) else MaterialTheme.colorScheme.primary
+                    false -> MaterialTheme.colorScheme.error
+                    null -> Color(0xFFCA8A04)
+                }
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            StatusRow(
+                label = "Elapsed",
+                value = formatElapsed(uiState.elapsedMs),
+                indicatorColor = Color(0xFF64748B)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            StatusRow(
+                label = "Samples",
+                value = uiState.sampleCount.toString(),
+                indicatorColor = Color(0xFF64748B)
+            )
+            if (uiState.message != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = uiState.message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (uiState.cameraState == CameraState.Error || uiState.permissionState == PermissionState.Denied) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+            }
+            if (uiState.cameraError != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = uiState.cameraError,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WaveformPanel(uiState: PpgRecorderUiState) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(8.dp),
+        color = Color.White,
+        border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text(
+                text = "Live waveform",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(120.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFFF1F5F9)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (uiState.waveformSamples.isEmpty()) {
+                        "Waiting for brightness samples"
+                    } else {
+                        "${uiState.waveformSamples.size} recent samples ready"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusRow(
+    label: String,
+    value: String,
+    indicatorColor: Color
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(indicatorColor)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+private fun RecordingControls(
+    uiState: PpgRecorderUiState,
+    onStart: () -> Unit,
+    onStop: () -> Unit
+) {
+    val canStart = uiState.cameraState == CameraState.Ready &&
+        !uiState.isRecording &&
+        !uiState.isProcessing
+
+    Row(modifier = Modifier.fillMaxWidth()) {
+        Button(
+            onClick = onStart,
+            enabled = canStart,
+            modifier = Modifier.weight(1f)
+        ) {
+            Text(text = "Start Recording")
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        OutlinedButton(
+            onClick = onStop,
+            enabled = uiState.isRecording,
+            modifier = Modifier.weight(1f)
+        ) {
+            Text(text = "Stop Recording")
+        }
+    }
+}
+
+@Composable
+private fun ResultPanel(uiState: PpgRecorderUiState) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(8.dp),
+        color = Color.White,
+        border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text(
+                text = "Result",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            if (uiState.result == null) {
+                Text(
+                    text = "No processed result yet.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Start a recording when the camera is ready. Heart rate, quality score, peak count, and saved CSV details will appear here after a complete recording.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                ResultDetails(result = uiState.result)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResultDetails(result: PpgResult) {
+    StatusRow(
+        label = "Heart rate",
+        value = result.heartRateBpm?.let { "${it.toInt()} bpm" } ?: "Unable to estimate",
+        indicatorColor = if (result.heartRateBpm == null) Color(0xFFCA8A04) else MaterialTheme.colorScheme.primary
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+    StatusRow(
+        label = "Quality",
+        value = "${"%.2f".format(result.qualityScore)} (${qualityLabel(result.qualityScore)})",
+        indicatorColor = if (result.qualityScore >= 0.5) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+    StatusRow(
+        label = "Peaks",
+        value = result.peaks.size.toString(),
+        indicatorColor = Color(0xFF64748B)
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+    StatusRow(
+        label = "CSV",
+        value = result.savedFileName ?: "Not saved",
+        indicatorColor = Color(0xFF64748B)
+    )
+}
+
+private fun formatElapsed(elapsedMs: Long): String {
+    val totalSeconds = elapsedMs / 1_000L
+    val minutes = totalSeconds / 60L
+    val seconds = totalSeconds % 60L
+    return "%d:%02d".format(minutes, seconds)
+}
+
+private fun qualityLabel(score: Double): String {
+    return when {
+        score >= 0.8 -> "Good"
+        score >= 0.5 -> "Usable"
+        score >= 0.2 -> "Poor"
+        else -> "Reject"
+    }
+}
