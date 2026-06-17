@@ -6,9 +6,9 @@ import java.io.File
 import java.util.Locale
 
 class CsvPpgStorage(
-    context: Context
+    private val filesDir: File
 ) {
-    private val filesDir: File = context.filesDir
+    constructor(context: Context) : this(context.filesDir)
 
     fun save(samples: List<PpgSample>): String {
         val fileName = "ppg_${System.currentTimeMillis()}.csv"
@@ -39,4 +39,3 @@ class CsvPpgStorage(
         return String.format(Locale.US, "%.6f", this)
     }
 }
-

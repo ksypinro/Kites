@@ -4,7 +4,9 @@ import android.app.Application
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.camerappg.model.PpgResult
 import com.example.camerappg.model.PpgSample
+import com.example.camerappg.processing.PpgProcessor
 import com.example.camerappg.storage.CsvPpgStorage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,6 +26,7 @@ class PpgRecorderViewModel(
     val uiState: StateFlow<PpgRecorderUiState> = _uiState.asStateFlow()
 
     private val csvStorage = CsvPpgStorage(application.applicationContext)
+    private val ppgProcessor = PpgProcessor()
     private val samples = mutableListOf<PpgSample>()
     private val samplesLock = Any()
     private var timerJob: Job? = null
@@ -80,6 +83,7 @@ class PpgRecorderViewModel(
                 cameraState = CameraState.Error,
                 cameraError = error,
                 isRecording = false,
+                isProcessing = false,
                 message = "Unable to start the camera preview."
             )
         }
@@ -125,16 +129,21 @@ class PpgRecorderViewModel(
         val recordedSamples = synchronized(samplesLock) {
             samples.toList()
         }
+        val finalWaveformValues = recordedSamples
+            .takeLast(MAX_WAVEFORM_SAMPLES)
+            .map { sample -> sample.brightness }
 
         _uiState.update { state ->
             state.copy(
                 isRecording = false,
                 isProcessing = true,
                 elapsedMs = stoppedElapsedMs,
+                sampleCount = recordedSamples.size,
+                waveformSamples = finalWaveformValues,
                 message = if (recordedSamples.isEmpty()) {
-                    "Recording stopped. Saving an empty CSV header for this short session."
+                    "Recording stopped. Saving an empty CSV header and checking signal."
                 } else {
-                    "Recording stopped. Saving CSV..."
+                    "Recording stopped. Saving CSV and processing signal..."
                 }
             )
         }
@@ -207,31 +216,51 @@ class PpgRecorderViewModel(
 
     private fun saveRecording(recordedSamples: List<PpgSample>) {
         viewModelScope.launch {
-            runCatching {
-                withContext(Dispatchers.IO) {
+            try {
+                val result = withContext(Dispatchers.Default) {
+                    ppgProcessor.process(recordedSamples)
+                }
+                val fileName = withContext(Dispatchers.IO) {
                     csvStorage.save(recordedSamples)
                 }
-            }.onSuccess { fileName ->
+                val savedResult = result.copy(savedFileName = fileName)
+
                 _uiState.update { state ->
                     state.copy(
                         isProcessing = false,
-                        savedFileName = fileName,
+                        result = savedResult,
+                        savedFileName = savedResult.savedFileName,
                         sampleCount = recordedSamples.size,
-                        message = if (recordedSamples.isEmpty()) {
-                            "CSV saved with header only. Record longer to capture signal samples."
-                        } else {
-                            "CSV saved: $fileName"
-                        }
+                        message = resultMessage(savedResult)
                     )
                 }
-            }.onFailure { throwable ->
+            } catch (throwable: Throwable) {
                 _uiState.update { state ->
                     state.copy(
                         isProcessing = false,
-                        message = throwable.message ?: "Unable to save CSV."
+                        message = throwable.message ?: "Unable to save CSV or process signal."
                     )
                 }
             }
+        }
+    }
+
+    private fun resultMessage(result: PpgResult): String {
+        return when {
+            result.rawSignal.isEmpty() ->
+                "CSV saved with header only. Record longer to capture signal samples."
+
+            result.rawSignal.size < MIN_RECOMMENDED_SAMPLE_COUNT ->
+                "CSV saved: ${result.savedFileName}. Not enough data for a reliable estimate."
+
+            result.heartRateBpm == null ->
+                "CSV saved: ${result.savedFileName}. Unable to estimate heart rate from this signal."
+
+            result.qualityScore < POOR_SIGNAL_THRESHOLD ->
+                "CSV saved: ${result.savedFileName}. Poor signal quality. Try holding still with light-to-medium pressure."
+
+            else ->
+                "CSV saved: ${result.savedFileName}. Result ready."
         }
     }
 
@@ -244,5 +273,7 @@ class PpgRecorderViewModel(
         const val TIMER_TICK_MS = 250L
         const val MAX_WAVEFORM_SAMPLES = 300
         const val WAVEFORM_UPDATE_INTERVAL_MS = 100L
+        const val MIN_RECOMMENDED_SAMPLE_COUNT = 300
+        const val POOR_SIGNAL_THRESHOLD = 0.5
     }
 }

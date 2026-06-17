@@ -27,6 +27,7 @@ class CameraPpgController(
     private var camera: Camera? = null
     private var cameraProvider: ProcessCameraProvider? = null
     private var pendingTorchEnabled: Boolean = false
+    private var isReleased: Boolean = false
 
     fun startCamera(
         lifecycleOwner: LifecycleOwner,
@@ -34,12 +35,18 @@ class CameraPpgController(
         onReady: (hasFlashUnit: Boolean) -> Unit,
         onError: (Throwable) -> Unit
     ) {
+        isReleased = false
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
 
         cameraProviderFuture.addListener(
             {
                 try {
                     val provider = cameraProviderFuture.get()
+                    if (isReleased) {
+                        provider.unbindAll()
+                        return@addListener
+                    }
+
                     cameraProvider = provider
 
                     val preview = Preview.Builder()
@@ -79,6 +86,8 @@ class CameraPpgController(
     }
 
     fun enableTorch(enabled: Boolean) {
+        if (isReleased) return
+
         pendingTorchEnabled = enabled
 
         val boundCamera = camera ?: return
@@ -88,11 +97,14 @@ class CameraPpgController(
     }
 
     fun resetRecordingSession() {
+        if (isReleased) return
+
         frameAnalyzer.resetSession()
     }
 
     fun shutdown() {
         enableTorch(false)
+        isReleased = true
         pendingTorchEnabled = false
         cameraProvider?.unbindAll()
         camera = null

@@ -592,7 +592,7 @@ private fun ResultPanel(uiState: PpgRecorderUiState) {
                     text = if (uiState.savedFileName == null) {
                         "Start a recording when the camera is ready. Heart rate, quality score, peak count, and saved CSV details will appear here after a complete recording."
                     } else {
-                        "Saved file: ${uiState.savedFileName}. Heart rate and quality score will appear after signal processing is connected."
+                        "Saved file: ${uiState.savedFileName}."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -606,16 +606,30 @@ private fun ResultPanel(uiState: PpgRecorderUiState) {
 
 @Composable
 private fun ResultDetails(result: PpgResult) {
+    val resultWarning = resultWarning(result)
+
     StatusRow(
         label = "Heart rate",
-        value = result.heartRateBpm?.let { "${it.toInt()} bpm" } ?: "Unable to estimate",
-        indicatorColor = if (result.heartRateBpm == null) Color(0xFFCA8A04) else MaterialTheme.colorScheme.primary
+        value = result.heartRateBpm?.let { heartRate ->
+            "${heartRate.toInt()} bpm"
+        } ?: "Unable to estimate",
+        indicatorColor = when {
+            result.heartRateBpm == null -> Color(0xFFCA8A04)
+            result.qualityScore < 0.5 -> Color(0xFFCA8A04)
+            else -> MaterialTheme.colorScheme.primary
+        }
     )
     Spacer(modifier = Modifier.height(8.dp))
     StatusRow(
         label = "Quality",
         value = "${"%.2f".format(result.qualityScore)} (${qualityLabel(result.qualityScore)})",
         indicatorColor = if (result.qualityScore >= 0.5) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+    StatusRow(
+        label = "Samples",
+        value = result.rawSignal.size.toString(),
+        indicatorColor = Color(0xFF64748B)
     )
     Spacer(modifier = Modifier.height(8.dp))
     StatusRow(
@@ -629,6 +643,14 @@ private fun ResultDetails(result: PpgResult) {
         value = result.savedFileName ?: "Not saved",
         indicatorColor = Color(0xFF64748B)
     )
+    if (resultWarning != null) {
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(
+            text = resultWarning,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error
+        )
+    }
 }
 
 private fun formatElapsed(elapsedMs: Long): String {
@@ -644,5 +666,23 @@ private fun qualityLabel(score: Double): String {
         score >= 0.5 -> "Usable"
         score >= 0.2 -> "Poor"
         else -> "Reject"
+    }
+}
+
+private fun resultWarning(result: PpgResult): String? {
+    return when {
+        result.rawSignal.isEmpty() ->
+            "No samples were captured. Start again and keep the fingertip over the rear camera and flash."
+
+        result.rawSignal.size < 300 ->
+            "This recording is short. Record for about 30 seconds for a more stable estimate."
+
+        result.heartRateBpm == null ->
+            "Unable to estimate heart rate. Hold still, fully cover camera and flash, and use light-to-medium pressure."
+
+        result.qualityScore < 0.5 ->
+            "Signal quality is poor. Treat this estimate as unreliable and record again."
+
+        else -> null
     }
 }
