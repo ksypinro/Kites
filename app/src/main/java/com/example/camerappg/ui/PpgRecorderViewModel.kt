@@ -29,6 +29,7 @@ class PpgRecorderViewModel(
     private val ppgProcessor = PpgProcessor()
     private val samples = mutableListOf<PpgSample>()
     private val samplesLock = Any()
+    private var acceptsSamples = false
     private var timerJob: Job? = null
     private var recordingStartedAtMs: Long = 0L
     private var lastWaveformUpdateMs: Long = 0L
@@ -87,15 +88,19 @@ class PpgRecorderViewModel(
                 message = "Unable to start the camera preview."
             )
         }
+        synchronized(samplesLock) {
+            acceptsSamples = false
+        }
         stopTimer()
     }
 
     fun startRecording() {
         val state = _uiState.value
-        if (state.isRecording || state.cameraState != CameraState.Ready) return
+        if (state.isRecording || state.isProcessing || state.cameraState != CameraState.Ready) return
 
         synchronized(samplesLock) {
             samples.clear()
+            acceptsSamples = true
         }
         recordingStartedAtMs = SystemClock.elapsedRealtime()
         lastWaveformUpdateMs = 0L
@@ -127,6 +132,7 @@ class PpgRecorderViewModel(
         stopTimer()
         val stoppedElapsedMs = currentElapsedMs()
         val recordedSamples = synchronized(samplesLock) {
+            acceptsSamples = false
             samples.toList()
         }
         val finalWaveformValues = recordedSamples
@@ -155,6 +161,9 @@ class PpgRecorderViewModel(
         if (!_uiState.value.isRecording) return
 
         stopTimer()
+        synchronized(samplesLock) {
+            acceptsSamples = false
+        }
         _uiState.update { state ->
             state.copy(
                 isRecording = false,
@@ -166,14 +175,15 @@ class PpgRecorderViewModel(
     }
 
     fun onSample(sample: PpgSample) {
-        if (!_uiState.value.isRecording) return
+        val sampleUpdate = synchronized(samplesLock) {
+            if (!acceptsSamples) return
 
-        val (sampleCount, recentValues) = synchronized(samplesLock) {
             samples.add(sample)
             samples.size to samples
                 .takeLast(MAX_WAVEFORM_SAMPLES)
                 .map { it.brightness }
         }
+        val (sampleCount, recentValues) = sampleUpdate
 
         val now = SystemClock.elapsedRealtime()
         val shouldPublish = sampleCount == 1 || now - lastWaveformUpdateMs >= WAVEFORM_UPDATE_INTERVAL_MS
@@ -189,6 +199,9 @@ class PpgRecorderViewModel(
     }
 
     override fun onCleared() {
+        synchronized(samplesLock) {
+            acceptsSamples = false
+        }
         stopTimer()
         super.onCleared()
     }

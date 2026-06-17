@@ -4,6 +4,6 @@
 build/
 captures/
 local.properties
+.toolchain/
 
 app/build/
-

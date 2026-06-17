@@ -681,7 +681,7 @@ private fun resultWarning(result: PpgResult): String? {
             "Unable to estimate heart rate. Hold still, fully cover camera and flash, and use light-to-medium pressure."
 
         result.qualityScore < 0.5 ->
-            "Signal quality is poor. Treat this estimate as unreliable and record again."
+            "Signal quality is poor. Consider this estimate unreliable and record again."
 
         else -> null
     }
