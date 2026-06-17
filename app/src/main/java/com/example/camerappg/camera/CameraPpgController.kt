@@ -9,14 +9,20 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
+import com.example.camerappg.model.PpgSample
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 class CameraPpgController(
     private val context: Context,
-    private val frameAnalyzer: PpgFrameAnalyzer = PpgFrameAnalyzer()
+    isRecording: () -> Boolean,
+    onSample: (PpgSample) -> Unit
 ) {
     private val cameraExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    private val frameAnalyzer = PpgFrameAnalyzer(
+        isRecording = isRecording,
+        onSample = onSample
+    )
 
     private var camera: Camera? = null
     private var cameraProvider: ProcessCameraProvider? = null
@@ -81,12 +87,16 @@ class CameraPpgController(
         boundCamera.cameraControl.enableTorch(enabled)
     }
 
+    fun resetRecordingSession() {
+        frameAnalyzer.resetSession()
+    }
+
     fun shutdown() {
         enableTorch(false)
+        pendingTorchEnabled = false
         cameraProvider?.unbindAll()
         camera = null
         cameraProvider = null
         cameraExecutor.shutdown()
     }
 }
-

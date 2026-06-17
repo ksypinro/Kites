@@ -2,6 +2,7 @@ package com.example.camerappg.ui
 
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,10 +27,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -39,6 +44,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.camerappg.camera.CameraPpgController
 import com.example.camerappg.model.PpgResult
+import com.example.camerappg.model.PpgSample
 
 @Composable
 fun PermissionScreen(
@@ -88,6 +94,7 @@ fun PpgRecorderScreen(
     onCameraStarting: () -> Unit,
     onCameraReady: (hasFlashUnit: Boolean) -> Unit,
     onCameraError: (String) -> Unit,
+    onSample: (PpgSample) -> Unit,
     onAppPaused: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -121,7 +128,8 @@ fun PpgRecorderScreen(
             isRecording = uiState.isRecording,
             onCameraStarting = onCameraStarting,
             onCameraReady = onCameraReady,
-            onCameraError = onCameraError
+            onCameraError = onCameraError,
+            onSample = onSample
         )
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -170,7 +178,8 @@ private fun CameraPreviewPanel(
     isRecording: Boolean,
     onCameraStarting: () -> Unit,
     onCameraReady: (hasFlashUnit: Boolean) -> Unit,
-    onCameraError: (String) -> Unit
+    onCameraError: (String) -> Unit,
+    onSample: (PpgSample) -> Unit
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -189,6 +198,7 @@ private fun CameraPreviewPanel(
                 onCameraStarting = onCameraStarting,
                 onCameraReady = onCameraReady,
                 onCameraError = onCameraError,
+                onSample = onSample,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -201,20 +211,34 @@ private fun CameraPreview(
     onCameraStarting: () -> Unit,
     onCameraReady: (hasFlashUnit: Boolean) -> Unit,
     onCameraError: (String) -> Unit,
+    onSample: (PpgSample) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val latestIsRecording = rememberUpdatedState(isRecording)
+    val latestOnSample = rememberUpdatedState(onSample)
     val previewView = remember {
         PreviewView(context).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
         }
     }
     val cameraController = remember {
-        CameraPpgController(context)
+        CameraPpgController(
+            context = context,
+            isRecording = { latestIsRecording.value },
+            onSample = { sample -> latestOnSample.value(sample) }
+        )
     }
 
     DisposableEffect(lifecycleOwner, previewView) {
+        val lifecycleObserver = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                cameraController.enableTorch(false)
+            }
+        }
+
+        lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
         onCameraStarting()
         cameraController.startCamera(
             lifecycleOwner = lifecycleOwner,
@@ -226,11 +250,15 @@ private fun CameraPreview(
         )
 
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
             cameraController.shutdown()
         }
     }
 
     LaunchedEffect(isRecording) {
+        if (isRecording) {
+            cameraController.resetRecordingSession()
+        }
         cameraController.enableTorch(isRecording)
     }
 
@@ -336,6 +364,20 @@ private fun StatusPanel(uiState: PpgRecorderUiState) {
                 value = uiState.sampleCount.toString(),
                 indicatorColor = Color(0xFF64748B)
             )
+            Spacer(modifier = Modifier.height(8.dp))
+            StatusRow(
+                label = "CSV",
+                value = when {
+                    uiState.isProcessing -> "Saving"
+                    uiState.savedFileName != null -> uiState.savedFileName
+                    else -> "Not saved"
+                },
+                indicatorColor = if (uiState.savedFileName != null) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    Color(0xFF64748B)
+                }
+            )
             if (uiState.message != null) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
@@ -375,22 +417,83 @@ private fun WaveformPanel(uiState: PpgRecorderUiState) {
                 fontWeight = FontWeight.SemiBold
             )
             Spacer(modifier = Modifier.height(10.dp))
-            Box(
+            WaveformView(
+                values = uiState.waveformSamples,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(120.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFFF1F5F9)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = if (uiState.waveformSamples.isEmpty()) {
-                        "Waiting for brightness samples"
+            )
+        }
+    }
+}
+
+@Composable
+private fun WaveformView(
+    values: List<Double>,
+    modifier: Modifier = Modifier
+) {
+    val lineColor = MaterialTheme.colorScheme.primary
+    val baselineColor = Color(0xFFCBD5E1)
+    val backgroundColor = Color(0xFFF1F5F9)
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(backgroundColor),
+        contentAlignment = Alignment.Center
+    ) {
+        if (values.isEmpty()) {
+            Text(
+                text = "Waiting for brightness samples",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val centerY = size.height / 2f
+                drawLine(
+                    color = baselineColor,
+                    start = androidx.compose.ui.geometry.Offset(0f, centerY),
+                    end = androidx.compose.ui.geometry.Offset(size.width, centerY),
+                    strokeWidth = 1.dp.toPx()
+                )
+
+                val sanitizedValues = values.map { value ->
+                    if (value.isFinite()) value else 0.0
+                }
+                val min = sanitizedValues.minOrNull() ?: return@Canvas
+                val max = sanitizedValues.maxOrNull() ?: return@Canvas
+                val range = (max - min).takeIf { it > 0.0 } ?: 1.0
+
+                if (sanitizedValues.size == 1) {
+                    drawCircle(
+                        color = lineColor,
+                        radius = 3.dp.toPx(),
+                        center = androidx.compose.ui.geometry.Offset(size.width / 2f, centerY)
+                    )
+                    return@Canvas
+                }
+
+                val path = Path()
+                sanitizedValues.forEachIndexed { index, value ->
+                    val x = size.width * index.toFloat() / sanitizedValues.lastIndex.toFloat()
+                    val normalized = ((value - min) / range).coerceIn(0.0, 1.0)
+                    val y = size.height - (normalized.toFloat() * size.height)
+
+                    if (index == 0) {
+                        path.moveTo(x, y)
                     } else {
-                        "${uiState.waveformSamples.size} recent samples ready"
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                        path.lineTo(x, y)
+                    }
+                }
+
+                drawPath(
+                    path = path,
+                    color = lineColor,
+                    style = Stroke(
+                        width = 2.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
                 )
             }
         }
@@ -476,13 +579,21 @@ private fun ResultPanel(uiState: PpgRecorderUiState) {
             Spacer(modifier = Modifier.height(10.dp))
             if (uiState.result == null) {
                 Text(
-                    text = "No processed result yet.",
+                    text = if (uiState.savedFileName == null) {
+                        "No processed result yet."
+                    } else {
+                        "CSV saved."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Start a recording when the camera is ready. Heart rate, quality score, peak count, and saved CSV details will appear here after a complete recording.",
+                    text = if (uiState.savedFileName == null) {
+                        "Start a recording when the camera is ready. Heart rate, quality score, peak count, and saved CSV details will appear here after a complete recording."
+                    } else {
+                        "Saved file: ${uiState.savedFileName}. Heart rate and quality score will appear after signal processing is connected."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

@@ -62,6 +62,7 @@ private fun CameraPpgApp() {
             onCameraStarting = viewModel::onCameraStarting,
             onCameraReady = viewModel::onCameraReady,
             onCameraError = viewModel::onCameraError,
+            onSample = viewModel::onSample,
             onAppPaused = {
                 viewModel.cancelRecording(
                     reason = "Recording stopped because the app moved to the background."
