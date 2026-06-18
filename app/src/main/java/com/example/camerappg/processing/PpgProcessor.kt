@@ -3,11 +3,15 @@ package com.example.camerappg.processing
 import com.example.camerappg.model.Peak
 import com.example.camerappg.model.PpgResult
 import com.example.camerappg.model.PpgSample
+import com.example.camerappg.model.SignalChannel
 
 class PpgProcessor {
-    fun process(samples: List<PpgSample>): PpgResult {
+    fun process(
+        samples: List<PpgSample>,
+        signalChannel: SignalChannel = SignalChannel.Brightness
+    ): PpgResult {
         val times = samples.map { sample -> sample.timeMs }
-        val raw = samples.map { sample -> sample.brightness }
+        val raw = samples.map { sample -> signalChannel.valueFrom(sample) }
         val normalized = SignalFilters.normalize(raw)
         val smoothed = SignalFilters.movingAverage(
             values = normalized,
@@ -29,7 +33,8 @@ class PpgProcessor {
             normalizedSignal = normalized,
             smoothedSignal = smoothed,
             peaks = peaks,
-            qualityScore = qualityScore
+            qualityScore = qualityScore,
+            signalChannel = signalChannel
         )
     }
 
@@ -57,4 +62,3 @@ class PpgProcessor {
         const val MILLIS_PER_MINUTE = 60_000.0
     }
 }
-

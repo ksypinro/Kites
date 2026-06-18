@@ -7,6 +7,6 @@ data class PpgResult(
     val smoothedSignal: List<Double>,
     val peaks: List<Peak>,
     val qualityScore: Double,
+    val signalChannel: SignalChannel = SignalChannel.Brightness,
     val savedFileName: String? = null
 )
-

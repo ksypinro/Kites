@@ -45,6 +45,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.camerappg.camera.CameraPpgController
 import com.example.camerappg.model.PpgResult
 import com.example.camerappg.model.PpgSample
+import com.example.camerappg.model.RecordingMode
+import com.example.camerappg.model.RecordingPhase
+import com.example.camerappg.model.SignalChannel
 
 @Composable
 fun PermissionScreen(
@@ -91,6 +94,10 @@ fun PpgRecorderScreen(
     uiState: PpgRecorderUiState,
     onStartRecording: () -> Unit,
     onStopRecording: () -> Unit,
+    onSelectRecordingMode: (RecordingMode) -> Unit,
+    onSelectRecordingPhase: (RecordingPhase) -> Unit,
+    onSelectSignalChannel: (SignalChannel) -> Unit,
+    onOpenSavedRecords: () -> Unit,
     onCameraStarting: () -> Unit,
     onCameraReady: (hasFlashUnit: Boolean) -> Unit,
     onCameraError: (String) -> Unit,
@@ -120,7 +127,10 @@ fun PpgRecorderScreen(
             .verticalScroll(rememberScrollState())
             .padding(16.dp)
     ) {
-        Header()
+        Header(
+            savedRecordCount = uiState.savedSessions.size,
+            onOpenSavedRecords = onOpenSavedRecords
+        )
 
         Spacer(modifier = Modifier.height(16.dp))
 
@@ -130,6 +140,15 @@ fun PpgRecorderScreen(
             onCameraReady = onCameraReady,
             onCameraError = onCameraError,
             onSample = onSample
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        RecordingOptionsPanel(
+            uiState = uiState,
+            onSelectRecordingMode = onSelectRecordingMode,
+            onSelectRecordingPhase = onSelectRecordingPhase,
+            onSelectSignalChannel = onSelectSignalChannel
         )
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -159,18 +178,134 @@ fun PpgRecorderScreen(
 }
 
 @Composable
-private fun Header() {
+private fun Header(
+    savedRecordCount: Int,
+    onOpenSavedRecords: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Camera PPG Recorder",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Research prototype only. Not for medical use.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        OutlinedButton(onClick = onOpenSavedRecords) {
+            Text(text = "Records ($savedRecordCount)")
+        }
+    }
+}
+
+@Composable
+private fun RecordingOptionsPanel(
+    uiState: PpgRecorderUiState,
+    onSelectRecordingMode: (RecordingMode) -> Unit,
+    onSelectRecordingPhase: (RecordingPhase) -> Unit,
+    onSelectSignalChannel: (SignalChannel) -> Unit
+) {
+    val controlsEnabled = !uiState.isRecording && !uiState.isProcessing
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(8.dp),
+        color = Color.White,
+        border = BorderStroke(1.dp, Color(0xFFE2E8F0))
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Text(
+                text = "Recording options",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            OptionRow(
+                label = "Mode",
+                options = RecordingMode.entries,
+                selected = uiState.selectedRecordingMode,
+                enabled = controlsEnabled,
+                optionLabel = { mode -> mode.displayName },
+                onSelect = onSelectRecordingMode
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            OptionRow(
+                label = "Phase",
+                options = RecordingPhase.entries,
+                selected = uiState.selectedRecordingPhase,
+                enabled = controlsEnabled,
+                optionLabel = { phase -> phase.displayName },
+                onSelect = onSelectRecordingPhase
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            OptionRow(
+                label = "Signal",
+                options = SignalChannel.entries,
+                selected = uiState.selectedSignalChannel,
+                enabled = controlsEnabled,
+                optionLabel = { channel -> channel.displayName },
+                onSelect = onSelectSignalChannel
+            )
+        }
+    }
+}
+
+@Composable
+private fun <T> OptionRow(
+    label: String,
+    options: List<T>,
+    selected: T,
+    enabled: Boolean,
+    optionLabel: (T) -> String,
+    onSelect: (T) -> Unit
+) {
     Text(
-        text = "Camera PPG Recorder",
-        style = MaterialTheme.typography.headlineMedium,
-        fontWeight = FontWeight.SemiBold
-    )
-    Spacer(modifier = Modifier.height(4.dp))
-    Text(
-        text = "Research prototype only. Not for medical use.",
+        text = label,
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )
+    Spacer(modifier = Modifier.height(4.dp))
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.chunked(2).forEach { rowOptions ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                rowOptions.forEach { option ->
+                    val isSelected = option == selected
+                    if (isSelected) {
+                        Button(
+                            onClick = { onSelect(option) },
+                            enabled = enabled,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(text = optionLabel(option))
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = { onSelect(option) },
+                            enabled = enabled,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(text = optionLabel(option))
+                        }
+                    }
+                }
+                if (rowOptions.size == 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -340,6 +475,24 @@ private fun StatusPanel(uiState: PpgRecorderUiState) {
             )
             Spacer(modifier = Modifier.height(8.dp))
             StatusRow(
+                label = "Mode",
+                value = uiState.selectedRecordingMode.displayName,
+                indicatorColor = Color(0xFF64748B)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            StatusRow(
+                label = "Phase",
+                value = uiState.selectedRecordingPhase.displayName,
+                indicatorColor = Color(0xFF64748B)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            StatusRow(
+                label = "Signal",
+                value = uiState.selectedSignalChannel.displayName,
+                indicatorColor = Color(0xFF64748B)
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            StatusRow(
                 label = "Flash",
                 value = when (uiState.hasFlashUnit) {
                     true -> if (uiState.isRecording) "Torch on" else "Available"
@@ -358,6 +511,14 @@ private fun StatusPanel(uiState: PpgRecorderUiState) {
                 value = formatElapsed(uiState.elapsedMs),
                 indicatorColor = Color(0xFF64748B)
             )
+            if (uiState.remainingMs != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                StatusRow(
+                    label = "Remaining",
+                    value = formatElapsed(uiState.remainingMs),
+                    indicatorColor = Color(0xFFCA8A04)
+                )
+            }
             Spacer(modifier = Modifier.height(8.dp))
             StatusRow(
                 label = "Samples",
@@ -549,7 +710,12 @@ private fun RecordingControls(
             enabled = canStart,
             modifier = Modifier.weight(1f)
         ) {
-            Text(text = "Start Recording")
+            Text(
+                text = when (uiState.selectedRecordingMode) {
+                    RecordingMode.Manual -> "Start Recording"
+                    RecordingMode.TimedThirtySeconds -> "Start 30 sec"
+                }
+            )
         }
         Spacer(modifier = Modifier.width(12.dp))
         OutlinedButton(
@@ -635,6 +801,12 @@ private fun ResultDetails(result: PpgResult) {
     StatusRow(
         label = "Peaks",
         value = result.peaks.size.toString(),
+        indicatorColor = Color(0xFF64748B)
+    )
+    Spacer(modifier = Modifier.height(8.dp))
+    StatusRow(
+        label = "Signal",
+        value = result.signalChannel.displayName,
         indicatorColor = Color(0xFF64748B)
     )
     Spacer(modifier = Modifier.height(8.dp))
