@@ -1,6 +1,7 @@
 package com.example.camerappg.processing
 
 import com.example.camerappg.model.PpgSample
+import com.example.camerappg.model.SignalChannel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -58,5 +59,20 @@ class PpgProcessorTest {
         assertEquals(75.0, result.heartRateBpm ?: 0.0, 5.0)
         assertTrue(result.qualityScore > 0.5)
     }
-}
 
+    @Test
+    fun process_selectedChannel_usesRequestedSampleValue() {
+        val samples = listOf(
+            PpgSample(timeMs = 0L, brightness = 1.0, red = 10.0, green = 20.0, blue = 30.0),
+            PpgSample(timeMs = 33L, brightness = 2.0, red = 11.0, green = 21.0, blue = 31.0)
+        )
+
+        val result = processor.process(
+            samples = samples,
+            signalChannel = SignalChannel.Green
+        )
+
+        assertEquals(SignalChannel.Green, result.signalChannel)
+        assertEquals(listOf(20.0, 21.0), result.rawSignal)
+    }
+}
